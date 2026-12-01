@@ -1,573 +1,326 @@
 
-/*************************************************
- * 소리로 찾는 버스 - 메인 JavaScript
- *************************************************/
+// =====================================
+// 1. 지도 만들기
+// =====================================
 
-// Google Apps Script 웹 앱 주소
-const API_URL =
-  'https://script.google.com/macros/s/AKfycbw5nur3JJ6fHEpqj0lXxpgvD6KmeBUytNv2MopRx2DaH8Qwow4BCOwDXtrhUNBmye1V/exec';
+// 서울 시청을 기본 지도 중심으로 설정
+const defaultPosition = [37.5665, 126.9780];
 
-// 지도 초기 설정
-const map = L.map('map').setView([37.5665, 126.9780], 14);
+const map = L.map("map").setView(defaultPosition, 15);
 
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; OpenStreetMap contributors',
+// OpenStreetMap 지도 타일
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   maxZoom: 19
 }).addTo(map);
 
-let stationMarkers = [];
-let selectedStation = null;
+// 기본 위치 마커
+let currentMarker = L.marker(defaultPosition)
+  .addTo(map)
+  .bindPopup("기본 지도 위치");
+
+// 현재 위치 마커와 정확도 원
+let accuracyCircle = null;
+
+
+// =====================================
+// 2. 화면 요소 가져오기
+// =====================================
+
+const statusMessage = document.getElementById("status-message");
+const destinationInput = document.getElementById("destination-input");
+const micButton = document.getElementById("mic-button");
+
+const contrastButton = document.getElementById("contrast-button");
+const increaseTextButton = document.getElementById("increase-text");
+const decreaseTextButton = document.getElementById("decrease-text");
+const locateButton = document.getElementById("locate-button");
+const voiceToggle = document.getElementById("voice-toggle");
+
+
+// =====================================
+// 3. 음성 안내 기능
+// =====================================
+
 let voiceEnabled = true;
-let recognition = null;
-
-// HTML 요소
-const stationInput = document.getElementById('stationInput');
-const routeInput = document.getElementById('routeInput');
-const stationResults = document.getElementById('stationResults');
-const routeResults = document.getElementById('routeResults');
-const arrivalResults = document.getElementById('arrivalResults');
-const selectedStationBox = document.getElementById('selectedStation');
-const statusBox = document.getElementById('status');
-
-/*************************************************
- * 화면 및 음성 공통 기능
- *************************************************/
-
-function setStatus(message) {
-  statusBox.textContent = message;
-}
 
 function speak(message) {
-  if (!voiceEnabled || !('speechSynthesis' in window)) return;
+  if (!voiceEnabled) return;
+
+  if (!("speechSynthesis" in window)) {
+    return;
+  }
 
   window.speechSynthesis.cancel();
 
   const utterance = new SpeechSynthesisUtterance(message);
-  utterance.lang = 'ko-KR';
-  utterance.rate = 0.9;
+  utterance.lang = "ko-KR";
+  utterance.rate = 1;
   utterance.pitch = 1;
 
   window.speechSynthesis.speak(utterance);
 }
 
-function stopVoice() {
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-  }
+function showMessage(message, readAloud = false) {
+  statusMessage.textContent = message;
 
-  if (recognition) {
-    recognition.stop();
+  if (readAloud) {
+    speak(message);
   }
 }
 
-function setLoading(element, message) {
-  element.textContent = message;
-}
 
-/*************************************************
- * Google Apps Script JSONP 통신
- *************************************************/
+// 음성 안내 켜기 / 끄기
+voiceToggle.addEventListener("click", () => {
+  voiceEnabled = !voiceEnabled;
 
-function callApi(action, params = {}) {
-  return new Promise((resolve, reject) => {
-    const callbackName =
-      'buscb_' + Date.now() + '_' +
-      Math.random().toString(36).slice(2, 9);
+  voiceToggle.setAttribute("aria-pressed", String(voiceEnabled));
 
-    const query = new URLSearchParams({
-      action: action,
-      callback: callbackName,
-      ...params
-    });
+  const label = voiceToggle.querySelector("span:last-child");
 
-    const script = document.createElement('script');
-    script.src = API_URL + '?' + query.toString();
+  if (voiceEnabled) {
+    label.textContent = "음성 켜짐";
+    showMessage("음성 안내를 켰습니다.", true);
+  } else {
+    label.textContent = "음성 꺼짐";
 
-    let finished = false;
-
-    const timer = setTimeout(() => {
-      finish();
-      reject(new Error('서버 응답 시간이 초과되었습니다.'));
-    }, 20000);
-
-    function finish() {
-      if (finished) return;
-      finished = true;
-
-      clearTimeout(timer);
-      delete window[callbackName];
-
-      if (script.parentNode) {
-        script.parentNode.removeChild(script);
-      }
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
     }
 
-    window[callbackName] = function(response) {
-      finish();
-
-      if (!response || response.success !== true) {
-        reject(new Error(
-          response && response.message
-            ? response.message
-            : '서버에서 데이터를 받아오지 못했습니다.'
-        ));
-        return;
-      }
-
-      resolve(response.data);
-    };
-
-    script.onerror = function() {
-      finish();
-      reject(new Error('서버 연결에 실패했습니다.'));
-    };
-
-    document.body.appendChild(script);
-  });
-}
-
-/*************************************************
- * 정류장 검색
- *************************************************/
-
-async function searchStations() {
-  const keyword = stationInput.value.trim();
-
-  if (!keyword) {
-    setStatus('정류장 이름을 입력해 주세요.');
-    speak('정류장 이름을 입력해 주세요.');
-    stationInput.focus();
-    return;
+    showMessage("음성 안내를 껐습니다.");
   }
+});
 
-  setLoading(stationResults, '정류장을 검색하고 있습니다...');
-  setStatus('정류장을 검색하고 있습니다.');
 
-  try {
-    const data = await callApi('stations', {
-      keyword: keyword
-    });
+// =====================================
+// 4. 고대비 모드
+// =====================================
 
-    renderStations(data);
+contrastButton.addEventListener("click", () => {
+  const enabled = document.body.classList.toggle("high-contrast");
 
-    if (data.length > 0) {
-      setStatus(data.length + '개의 정류장을 찾았습니다.');
-      speak(data.length + '개의 정류장을 찾았습니다.');
-    } else {
-      setStatus('검색 결과가 없습니다.');
-      speak('검색 결과가 없습니다.');
-    }
-  } catch (error) {
-    setStatus(error.message);
-    stationResults.textContent = error.message;
-    speak(error.message);
+  contrastButton.setAttribute("aria-pressed", String(enabled));
+
+  if (enabled) {
+    showMessage("고대비 모드를 켰습니다.", true);
+  } else {
+    showMessage("고대비 모드를 껐습니다.", true);
+  }
+});
+
+
+// =====================================
+// 5. 글자 크기 조절
+// =====================================
+
+let fontScale = 1;
+
+function changeFontSize(amount) {
+  fontScale += amount;
+
+  // 글자 크기는 최소 0.8배, 최대 1.6배
+  fontScale = Math.max(0.8, Math.min(1.6, fontScale));
+
+  document.documentElement.style.setProperty(
+    "--font-scale",
+    fontScale
+  );
+
+  if (amount > 0) {
+    showMessage("글자를 크게 변경했습니다.", true);
+  } else {
+    showMessage("글자를 작게 변경했습니다.", true);
   }
 }
 
-/*************************************************
- * 주변 정류장 검색
- *************************************************/
+increaseTextButton.addEventListener("click", () => {
+  changeFontSize(0.1);
+});
 
-function findNearbyStations() {
+decreaseTextButton.addEventListener("click", () => {
+  changeFontSize(-0.1);
+});
+
+
+// =====================================
+// 6. 현재 위치 찾기
+// =====================================
+
+locateButton.addEventListener("click", () => {
   if (!navigator.geolocation) {
-    setStatus('이 브라우저에서는 위치 기능을 사용할 수 없습니다.');
-    speak('위치 기능을 사용할 수 없습니다.');
+    showMessage("이 기기에서는 위치 기능을 사용할 수 없습니다.", true);
     return;
   }
 
-  setStatus('현재 위치를 확인하고 있습니다.');
-  setLoading(stationResults, 'GPS 위치를 확인하고 있습니다...');
-  speak('현재 위치를 확인하고 있습니다.');
+  showMessage("현재 위치를 확인하고 있습니다.", true);
 
   navigator.geolocation.getCurrentPosition(
-    async function(position) {
-      const lat = position.coords.latitude;
-      const lng = position.coords.longitude;
+    (position) => {
+      const latitude = position.coords.latitude;
+      const longitude = position.coords.longitude;
+      const accuracy = position.coords.accuracy;
 
-      map.setView([lat, lng], 16);
+      const currentPosition = [latitude, longitude];
 
-      L.marker([lat, lng])
-        .addTo(map)
-        .bindPopup('현재 위치')
-        .openPopup();
+      // 지도 이동
+      map.setView(currentPosition, 17);
 
-      try {
-        setStatus('주변 정류장을 검색하고 있습니다.');
+      // 기존 마커 위치 변경
+      currentMarker.setLatLng(currentPosition);
+      currentMarker.bindPopup("현재 내 위치");
 
-        const data = await callApi('nearby', {
-          lat: lat,
-          lng: lng,
-          radius: 500
-        });
-
-        renderStations(data);
-
-        if (data.length > 0) {
-          setStatus('주변 정류장 ' + data.length + '개를 찾았습니다.');
-          speak('주변 정류장 ' + data.length + '개를 찾았습니다.');
-        } else {
-          setStatus('주변 500미터 안에 검색된 정류장이 없습니다.');
-          speak('주변에 정류장이 없습니다.');
-        }
-      } catch (error) {
-        setStatus(error.message);
-        stationResults.textContent = error.message;
-        speak(error.message);
+      // GPS 정확도 원 표시
+      if (accuracyCircle) {
+        map.removeLayer(accuracyCircle);
       }
+
+      accuracyCircle = L.circle(currentPosition, {
+        radius: accuracy,
+        color: "#1769AA",
+        fillColor: "#3388FF",
+        fillOpacity: 0.15
+      }).addTo(map);
+
+      showMessage(
+        `현재 위치를 찾았습니다. 위치 오차 범위는 약 ${Math.round(accuracy)}미터입니다.`,
+        true
+      );
     },
-    function(error) {
-      let message = '현재 위치를 가져오지 못했습니다.';
+
+    (error) => {
+      let message = "현재 위치를 가져오지 못했습니다.";
 
       if (error.code === 1) {
-        message = '위치 권한을 허용해 주세요.';
+        message = "위치 권한이 거부되었습니다. 브라우저 설정에서 위치 권한을 허용해 주세요.";
       } else if (error.code === 2) {
-        message = '현재 위치를 확인할 수 없습니다.';
+        message = "현재 위치를 확인할 수 없습니다.";
       } else if (error.code === 3) {
-        message = '위치 확인 시간이 초과되었습니다.';
+        message = "위치 확인 시간이 초과되었습니다. 다시 시도해 주세요.";
       }
 
-      setStatus(message);
-      stationResults.textContent = message;
-      speak(message);
+      showMessage(message, true);
     },
+
     {
       enableHighAccuracy: true,
       timeout: 15000,
-      maximumAge: 10000
+      maximumAge: 5000
     }
   );
-}
+});
 
-/*************************************************
- * 정류장 결과 표시 및 지도 마커
- *************************************************/
 
-function clearMarkers() {
-  stationMarkers.forEach(marker => map.removeLayer(marker));
-  stationMarkers = [];
-}
+// =====================================
+// 7. 목적지 입력 기능
+// =====================================
 
-function renderStations(stations) {
-  stationResults.replaceChildren();
-  clearMarkers();
+document.getElementById("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
 
-  if (!Array.isArray(stations) || stations.length === 0) {
-    stationResults.textContent = '검색된 정류장이 없습니다.';
+  const destination = destinationInput.value.trim();
+
+  if (!destination) {
+    showMessage("목적지를 먼저 입력해 주세요.", true);
+    destinationInput.focus();
     return;
   }
 
-  stations.forEach((station, index) => {
-    const card = document.createElement('article');
-    card.className = 'result-card';
-
-    const title = document.createElement('h3');
-    title.textContent = station.stNm || '이름 없는 정류장';
-
-    const ars = document.createElement('p');
-    ars.textContent = '정류장 번호: ' + (station.arsId || '정보 없음');
-
-    const distance = document.createElement('p');
-    if (station.dist) {
-      distance.textContent = '거리: ' + station.dist + 'm';
-    }
-
-    const selectButton = document.createElement('button');
-    selectButton.textContent = '이 정류장 선택';
-    selectButton.addEventListener('click', () => {
-      selectStation(station);
-    });
-
-    card.append(title, ars, distance, selectButton);
-    stationResults.appendChild(card);
-
-    const lat = Number(station.gpsY);
-    const lng = Number(station.gpsX);
-
-    if (
-      Number.isFinite(lat) &&
-      Number.isFinite(lng) &&
-      lat >= 33 && lat <= 39 &&
-      lng >= 124 && lng <= 132
-    ) {
-      const marker = L.marker([lat, lng])
-        .addTo(map)
-        .bindPopup(
-          document.createTextNode(station.stNm || '정류장')
-        );
-
-      marker.on('click', () => selectStation(station));
-      stationMarkers.push(marker);
-
-      if (index === 0 && stationMarkers.length === 1) {
-        map.setView([lat, lng], 15);
-      }
-    }
-  });
-}
-
-/*************************************************
- * 정류장 선택
- *************************************************/
-
-function selectStation(station) {
-  selectedStation = station;
-
-  selectedStationBox.textContent =
-    '선택된 정류장: ' + (station.stNm || '이름 없음') +
-    ' / 정류장 번호: ' + (station.arsId || '정보 없음');
-
-  setStatus((station.stNm || '정류장') + '을 선택했습니다.');
-
-  speak(
-    (station.stNm || '정류장') +
-    '을 선택했습니다. 버스 도착 정보를 확인합니다.'
+  showMessage(
+    `${destination}을 목적지로 입력했습니다. 실제 목적지 검색 기능은 다음 단계에서 연결합니다.`,
+    true
   );
+});
 
-  loadArrivals(station.stId);
-}
 
-/*************************************************
- * 버스 도착 정보
- *************************************************/
+// =====================================
+// 8. 마이크 음성 인식 기능
+// =====================================
 
-async function loadArrivals(stId) {
-  if (!stId) {
-    arrivalResults.textContent = '정류장 ID가 없습니다.';
-    return;
-  }
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
 
-  setLoading(arrivalResults, '버스 도착 정보를 불러오는 중입니다.');
+let recognition = null;
+let isListening = false;
 
-  try {
-    const data = await callApi('arrivals', {
-      stId: stId
-    });
-
-    renderArrivals(data);
-  } catch (error) {
-    arrivalResults.textContent = error.message;
-    speak(error.message);
-  }
-}
-
-function renderArrivals(arrivals) {
-  arrivalResults.replaceChildren();
-
-  if (!Array.isArray(arrivals) || arrivals.length === 0) {
-    arrivalResults.textContent = '도착 예정인 버스 정보가 없습니다.';
-    speak('도착 예정인 버스 정보가 없습니다.');
-    return;
-  }
-
-  arrivals.forEach(bus => {
-    const card = document.createElement('article');
-    card.className = 'result-card';
-
-    const title = document.createElement('h3');
-    title.textContent = '버스 ' + (bus.busRouteNm || '번호 정보 없음');
-
-    const first = document.createElement('p');
-    first.className = 'arrival-time';
-    first.textContent = '첫 번째 버스: ' +
-      (bus.arrmsg1 || '정보 없음');
-
-    const second = document.createElement('p');
-    second.textContent = '두 번째 버스: ' +
-      (bus.arrmsg2 || '정보 없음');
-
-    const refreshButton = document.createElement('button');
-    refreshButton.textContent = '도착 정보 새로고침';
-    refreshButton.addEventListener('click', () => {
-      loadArrivals(selectedStation.stId);
-    });
-
-    card.append(title, first, second, refreshButton);
-    arrivalResults.appendChild(card);
-  });
-
-  const firstBus = arrivals[0];
-
-  speak(
-    '버스 ' + (firstBus.busRouteNm || '') +
-    '. 첫 번째 버스는 ' +
-    (firstBus.arrmsg1 || '정보 없음') +
-    '. 두 번째 버스는 ' +
-    (firstBus.arrmsg2 || '정보 없음')
-  );
-}
-
-/*************************************************
- * 버스 번호 검색
- *************************************************/
-
-async function searchRoutes() {
-  const keyword = routeInput.value.trim();
-
-  if (!keyword) {
-    setStatus('버스 번호를 입력해 주세요.');
-    speak('버스 번호를 입력해 주세요.');
-    routeInput.focus();
-    return;
-  }
-
-  setLoading(routeResults, '버스 노선을 검색하고 있습니다.');
-
-  try {
-    const data = await callApi('routes', {
-      keyword: keyword
-    });
-
-    renderRoutes(data);
-
-    if (data.length > 0) {
-      setStatus('버스 노선 ' + data.length + '개를 찾았습니다.');
-      speak('버스 노선 ' + data.length + '개를 찾았습니다.');
-    } else {
-      setStatus('검색된 버스 노선이 없습니다.');
-      speak('검색된 버스 노선이 없습니다.');
-    }
-  } catch (error) {
-    routeResults.textContent = error.message;
-    setStatus(error.message);
-    speak(error.message);
-  }
-}
-
-function renderRoutes(routes) {
-  routeResults.replaceChildren();
-
-  if (!Array.isArray(routes) || routes.length === 0) {
-    routeResults.textContent = '검색 결과가 없습니다.';
-    return;
-  }
-
-  routes.forEach(route => {
-    const card = document.createElement('article');
-    card.className = 'result-card';
-
-    const title = document.createElement('h3');
-    title.textContent = '버스 ' + (route.busRouteNm || '번호 없음');
-
-    const start = document.createElement('p');
-    start.textContent = '기점: ' + (route.stBegin || '정보 없음');
-
-    const end = document.createElement('p');
-    end.textContent = '종점: ' + (route.stEnd || '정보 없음');
-
-    card.append(title, start, end);
-    routeResults.appendChild(card);
-  });
-}
-
-/*************************************************
- * 음성 인식
- *************************************************/
-
-function startVoiceSearch(target) {
-  const SpeechRecognition =
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition;
-
-  if (!SpeechRecognition) {
-    setStatus('현재 브라우저는 음성 인식을 지원하지 않습니다.');
-    speak('음성 인식을 지원하지 않는 브라우저입니다.');
-    return;
-  }
-
-  if (recognition) {
-    recognition.stop();
-  }
-
+if (SpeechRecognition) {
   recognition = new SpeechRecognition();
-  recognition.lang = 'ko-KR';
+
+  recognition.lang = "ko-KR";
   recognition.continuous = false;
   recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
 
-  setStatus('말씀해 주세요.');
+  recognition.onstart = () => {
+    isListening = true;
+    micButton.classList.add("listening");
 
-  recognition.onresult = function(event) {
-    const text = event.results[0][0].transcript.trim();
+    showMessage("목적지를 말씀해 주세요.");
+  };
 
-    if (target === 'station') {
-      stationInput.value = text;
-      searchStations();
-    } else {
-      routeInput.value = text.replace(/\s/g, '');
-      searchRoutes();
+  recognition.onresult = (event) => {
+    const result = event.results[0][0].transcript;
+
+    destinationInput.value = result;
+
+    showMessage(`입력한 목적지는 ${result}입니다.`, true);
+  };
+
+  recognition.onerror = (event) => {
+    let message = "음성 인식 중 문제가 발생했습니다.";
+
+    if (event.error === "not-allowed") {
+      message = "마이크 권한이 거부되었습니다. 브라우저에서 마이크 권한을 허용해 주세요.";
+    } else if (event.error === "no-speech") {
+      message = "음성이 감지되지 않았습니다. 다시 말해 주세요.";
+    } else if (event.error === "network") {
+      message = "음성 인식 네트워크 오류가 발생했습니다.";
     }
+
+    showMessage(message, true);
   };
 
-  recognition.onerror = function(event) {
-    setStatus('음성 인식 오류: ' + event.error);
-    speak('음성을 인식하지 못했습니다.');
+  recognition.onend = () => {
+    isListening = false;
+    micButton.classList.remove("listening");
   };
 
-  recognition.onend = function() {
-    recognition = null;
-  };
+} else {
+  micButton.disabled = true;
+  micButton.style.opacity = "0.5";
 
-  recognition.start();
+  showMessage(
+    "이 브라우저에서는 음성 인식을 지원하지 않습니다. 크롬 브라우저를 사용해 주세요."
+  );
 }
 
-/*************************************************
- * 버튼 이벤트
- *************************************************/
 
-document.getElementById('stationSearchBtn')
-  .addEventListener('click', searchStations);
+// 마이크 버튼 누르기
+micButton.addEventListener("click", () => {
+  if (!recognition) {
+    showMessage("음성 인식을 지원하지 않는 브라우저입니다.", true);
+    return;
+  }
 
-document.getElementById('nearbyBtn')
-  .addEventListener('click', findNearbyStations);
+  if (isListening) {
+    recognition.stop();
+    return;
+  }
 
-document.getElementById('routeSearchBtn')
-  .addEventListener('click', searchRoutes);
-
-document.getElementById('stationMicBtn')
-  .addEventListener('click', () => startVoiceSearch('station'));
-
-document.getElementById('routeMicBtn')
-  .addEventListener('click', () => startVoiceSearch('route'));
-
-stationInput.addEventListener('keydown', event => {
-  if (event.key === 'Enter') searchStations();
+  try {
+    recognition.start();
+  } catch (error) {
+    showMessage("마이크를 시작할 수 없습니다. 잠시 후 다시 시도해 주세요.", true);
+  }
 });
 
-routeInput.addEventListener('keydown', event => {
-  if (event.key === 'Enter') searchRoutes();
-});
 
-document.getElementById('largeTextBtn')
-  .addEventListener('click', () => {
-    document.body.classList.toggle('large-text');
-  });
+// =====================================
+// 9. 처음 화면 안내
+// =====================================
 
-document.getElementById('contrastBtn')
-  .addEventListener('click', () => {
-    document.body.classList.toggle('high-contrast');
-  });
-
-document.getElementById('stopVoiceBtn')
-  .addEventListener('click', stopVoice);
-
-document.getElementById('voiceToggle')
-  .addEventListener('click', event => {
-    voiceEnabled = !voiceEnabled;
-
-    event.target.textContent =
-      voiceEnabled ? '음성 안내 켜짐' : '음성 안내 꺼짐';
-
-    if (!voiceEnabled) {
-      stopVoice();
-    } else {
-      speak('음성 안내를 켰습니다.');
-    }
-  });
-
-/*************************************************
- * 시작
- *************************************************/
-
-window.addEventListener('load', () => {
-  setStatus('소리로 찾는 버스에 오신 것을 환영합니다.');
-  speak('소리로 찾는 버스에 오신 것을 환영합니다.');
+window.addEventListener("load", () => {
+  showMessage(
+    "버스 길 안내 서비스입니다. 목적지를 입력하거나 마이크 버튼을 눌러 말씀해 주세요."
+  );
 });
