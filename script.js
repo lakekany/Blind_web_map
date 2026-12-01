@@ -101,8 +101,6 @@ function checkDirection(force){
 $('direction').onclick=async()=>{await enableCompass();if(!active){announce('경로를 검색하고 자동 안내를 시작한 뒤 방향을 확인하세요.');return;}directionEnabled=true;directionState='';checkDirection(true);};
 setInterval(()=>{if(active&&directionEnabled&&!held&&!listening&&!document.hidden)checkDirection(false);},700);
 
-loadMap();
-})();
 
 let trip=null,tripWalking=false,arrivalBusy=false;
 function cancelTrip(){trip=null;tripWalking=false;const el=$('busLive');if(el)el.textContent='';}
@@ -112,3 +110,6 @@ function tripCommand(c){if(!trip)return false;const t=trip;if(['버스도착정�
 function trackBus(f){const t=trip;if(!t||t.phase!=='riding'||listening||document.hidden||f.coords.accuracy>30||Date.now()-f.timestamp>10000)return;const m=distance([f.coords.longitude,f.coords.latitude],t.alight);if(m<=50&&!t.close){t.close=true;t.near=true;announce('하차 정류장 근처입니다. 차량 안내 방송과 실제 정류장을 확인하세요.');}else if(m<=200&&!t.near){t.near=true;announce('하차 정류장에 접근하고 있습니다. 하차를 준비하세요.');}}
 setInterval(()=>{if(trip)refreshArrival(trip.phase==='waiting'&&Date.now()-trip.lastVoice>=60000);},30000);
 $('boardConfirm').onclick=()=>tripCommand('정류장도착');$('rideConfirm').onclick=()=>tripCommand('탑승했어');$('exitConfirm').onclick=()=>tripCommand('내렸어');$('arrivalRefresh').onclick=()=>tripCommand('도착정보');$('boardGuide').onclick=()=>tripCommand('승차정류장안내');
+
+loadMap();
+})();
