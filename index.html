@@ -4,105 +4,87 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#123c70">
-  <title>소리로 찾는 버스</title>
+  <meta name="theme-color" content="#123C70">
+  <title>버스 길 안내</title>
 
-  <link rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Leaflet 지도 라이브러리 -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  >
 
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-  <header class="header">
-    <div>
-      <h1>소리로 찾는 버스</h1>
-      <p>내가 탈 버스를 쉽고 안전하게 찾아보세요.</p>
-    </div>
-    <button id="voiceToggle" class="header-button"
-      aria-label="음성 안내 켜기">음성 안내 켜짐</button>
+  <header class="top-bar">
+    <h1>버스 길 안내</h1>
+
+    <form id="search-form" class="search-box">
+      <label for="destination-input" class="visually-hidden">
+        목적지 입력
+      </label>
+
+      <input
+        id="destination-input"
+        type="text"
+        placeholder="어디로 가시나요?"
+        autocomplete="off"
+      >
+
+      <button type="submit" id="search-button" aria-label="목적지 검색">
+        <span aria-hidden="true">🔍</span>
+      </button>
+    </form>
   </header>
 
-  <main class="container">
-    <section class="accessibility">
-      <button id="largeTextBtn">글자 크게</button>
-      <button id="contrastBtn">고대비 모드</button>
-      <button id="stopVoiceBtn">음성 중지</button>
+  <main>
+    <section class="map-section" aria-label="지도">
+      <div id="map" role="application" aria-label="현재 위치 지도"></div>
+
+      <div class="map-controls" aria-label="접근성 및 지도 설정">
+        <button id="contrast-button" class="control-button"
+          type="button" aria-pressed="false">
+          <span aria-hidden="true">◐</span>
+          <span>고대비</span>
+        </button>
+
+        <button id="increase-text" class="control-button" type="button">
+          <span aria-hidden="true">A+</span>
+          <span>크게</span>
+        </button>
+
+        <button id="decrease-text" class="control-button" type="button">
+          <span aria-hidden="true">A−</span>
+          <span>작게</span>
+        </button>
+
+        <button id="locate-button" class="control-button" type="button">
+          <span aria-hidden="true">◎</span>
+          <span>내 위치</span>
+        </button>
+
+        <button id="voice-toggle" class="control-button" type="button"
+          aria-pressed="true">
+          <span aria-hidden="true">🔊</span>
+          <span>음성 켜짐</span>
+        </button>
+      </div>
     </section>
 
-    <section class="search-section">
-      <h2>정류장 검색</h2>
-      <p>정류장 이름을 입력하거나 마이크 버튼을 눌러 말해보세요.</p>
-
-      <div class="search-row">
-        <input id="stationInput" type="search"
-          placeholder="정류장 이름 입력"
-          aria-label="검색할 정류장 이름">
-
-        <button id="stationSearchBtn">검색</button>
-        <button id="stationMicBtn" class="mic-button"
-          aria-label="음성으로 정류장 검색">🎤</button>
-      </div>
-
-      <button id="nearbyBtn" class="nearby-button">
-        현재 위치에서 주변 정류장 찾기
-      </button>
-      <p id="status" class="status" role="status" aria-live="polite">
-        정류장을 검색하거나 주변 정류장을 찾아보세요.
+    <section class="bottom-panel" aria-label="음성 안내">
+      <p id="status-message" role="status" aria-live="polite">
+        목적지를 입력하거나 마이크를 눌러 말해 주세요.
       </p>
-    </section>
 
-    <section class="map-section">
-      <h2>정류장 지도</h2>
-      <div id="map" aria-label="주변 정류장 지도"></div>
-    </section>
+      <button id="mic-button" class="mic-button" type="button"
+        aria-label="음성으로 목적지 입력">
+        <span aria-hidden="true">🎙</span>
+      </button>
 
-    <section class="result-section">
-      <h2>정류장 검색 결과</h2>
-      <div id="stationResults" class="results">
-        <p class="empty">아직 검색 결과가 없습니다.</p>
-      </div>
-    </section>
-
-    <section class="arrival-section">
-      <h2>버스 도착 정보</h2>
-      <div id="selectedStation" class="selected-station">
-        선택된 정류장이 없습니다.
-      </div>
-      <div id="arrivalResults" class="results">
-        <p class="empty">정류장을 선택하면 버스 도착 정보가 표시됩니다.</p>
-      </div>
-    </section>
-
-    <section class="route-section">
-      <h2>버스 번호 검색</h2>
-      <div class="search-row">
-        <input id="routeInput" type="search"
-          placeholder="예: 143, 7016"
-          aria-label="검색할 버스 번호">
-        <button id="routeSearchBtn">검색</button>
-        <button id="routeMicBtn" class="mic-button"
-          aria-label="음성으로 버스 번호 검색">🎤</button>
-      </div>
-      <div id="routeResults" class="results">
-        <p class="empty">버스 번호를 검색해 보세요.</p>
-      </div>
-    </section>
-
-    <section class="guide-section">
-      <h2>사용 방법</h2>
-      <ol>
-        <li>현재 위치에서 주변 정류장을 찾습니다.</li>
-        <li>원하는 정류장을 선택합니다.</li>
-        <li>해당 정류장에 도착하는 버스 정보를 확인합니다.</li>
-        <li>음성 안내 버튼으로 정보를 들을 수 있습니다.</li>
-      </ol>
+      <p class="mic-description">눌러서 목적지 말하기</p>
     </section>
   </main>
-
-  <footer>
-    <p>소리로 찾는 버스</p>
-    <p>버스 도착 정보는 실제 운행 상황에 따라 달라질 수 있습니다.</p>
-  </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="script.js"></script>
