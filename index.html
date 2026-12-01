@@ -7,12 +7,8 @@
   <meta name="theme-color" content="#123C70">
   <title>버스 길 안내</title>
 
-  <!-- Leaflet 지도 라이브러리 -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-  >
-
+  <link rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 
@@ -24,67 +20,73 @@
       <label for="destination-input" class="visually-hidden">
         목적지 입력
       </label>
-
       <input
         id="destination-input"
         type="text"
         placeholder="어디로 가시나요?"
         autocomplete="off"
       >
-
-      <button type="submit" id="search-button" aria-label="목적지 검색">
-        <span aria-hidden="true">🔍</span>
-      </button>
+      <button type="submit" aria-label="목적지 검색">🔍</button>
     </form>
   </header>
 
   <main>
     <section class="map-section" aria-label="지도">
-      <div id="map" role="application" aria-label="현재 위치 지도"></div>
+      <div id="map" role="application" aria-label="지도"></div>
 
-      <div class="map-controls" aria-label="접근성 및 지도 설정">
+      <div class="map-controls" aria-label="접근성 및 위치 설정">
         <button id="contrast-button" class="control-button"
           type="button" aria-pressed="false">
-          <span aria-hidden="true">◐</span>
-          <span>고대비</span>
+          <span>◐</span><span>고대비</span>
         </button>
 
         <button id="increase-text" class="control-button" type="button">
-          <span aria-hidden="true">A+</span>
-          <span>크게</span>
+          <span>A+</span><span>크게</span>
         </button>
 
         <button id="decrease-text" class="control-button" type="button">
-          <span aria-hidden="true">A−</span>
-          <span>작게</span>
+          <span>A−</span><span>작게</span>
         </button>
 
         <button id="locate-button" class="control-button" type="button">
-          <span aria-hidden="true">◎</span>
-          <span>내 위치</span>
+          <span>◎</span><span>내 위치</span>
         </button>
 
-        <button id="voice-toggle" class="control-button" type="button"
-          aria-pressed="true">
-          <span aria-hidden="true">🔊</span>
-          <span>음성 켜짐</span>
+        <button id="manual-location-button"
+          class="control-button" type="button" aria-pressed="false">
+          <span>📍</span><span>지도에서 지정</span>
+        </button>
+
+        <button id="voice-toggle" class="control-button"
+          type="button" aria-pressed="true">
+          <span>🔊</span><span>음성 켜짐</span>
         </button>
       </div>
     </section>
 
-    <section class="bottom-panel" aria-label="음성 안내">
+    <section class="bottom-panel" aria-label="검색 결과와 음성 안내">
       <p id="status-message" role="status" aria-live="polite">
         목적지를 입력하거나 마이크를 눌러 말해 주세요.
       </p>
 
+      <div id="destination-results" class="result-area"
+        aria-label="목적지 검색 결과"></div>
+
+      <div id="station-results" class="result-area"
+        aria-label="주변 버스 정류장"></div>
+
       <button id="mic-button" class="mic-button" type="button"
         aria-label="음성으로 목적지 입력">
-        <span aria-hidden="true">🎙</span>
+        🎙
       </button>
 
       <p class="mic-description">눌러서 목적지 말하기</p>
     </section>
   </main>
+
+  <footer class="map-attribution">
+    지도 및 장소 검색 데이터 © OpenStreetMap contributors
+  </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="script.js"></script>
