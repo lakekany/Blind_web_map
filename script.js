@@ -35,17 +35,17 @@ function distance(a,b){const d=(b[1]-a[1])*rad,e=(b[0]-a[0])*rad;const h=Math.si
 function resetNav(){directionEnabled=false;directionState="";active=false;geometry=[];marks=[];total=0;destinationPoint=null;progress=0;nextMark=0;spoken.clear();held=false;offCount=0;arrivalCount=0;lastFix=0;lastSample=0;$('progress').textContent='';$('navToggle').disabled=true;$('navToggle').textContent='자동 안내 시작';}
 function prepareNav(items,p){destinationPoint=[Number(p.x),Number(p.y)];for(const step of items){const pts=(step.path?.points||[]).filter(q=>Array.isArray(q)&&q.length>=2&&Number.isFinite(Number(q[0]))&&Number.isFinite(Number(q[1]))).map(q=>[Number(q[0]),Number(q[1])]);if(!pts.length)continue;const prev=geometry.at(-1);if(prev&&distance(prev.p,pts[0])>40){geometry=[];break;}for(let i=0;i<pts.length;i++){const last=geometry.at(-1);const d=last?distance(last.p,pts[i]):0;if(last&&d<0.1){if(i===0&&step.properties?.guidance)marks.push({s:total,text:String(step.properties.guidance)});continue;}total+=d;geometry.push({p:pts[i],s:total});if(i===0&&step.properties?.guidance)marks.push({s:total,text:String(step.properties.guidance)});}}
 $('navToggle').disabled=approximate||geometry.length<2||total<=0;if(!approximate&&geometry.length<2)$('progress').textContent='자동 안내에 필요한 연속 경로 좌표가 부족합니다.';}
-function beginNav(){awaitingStart=false;if($('navToggle').disabled||approximate||geometry.length<2){announce('정확한 경로를 먼저 검색하세요.');return;}if(active)return;active=true;held=false;offCount=0;arrivalCount=0;lastFix=Date.now();lastSample=0;$('navToggle').textContent='자동 안내 중지';$('nextStep').disabled=true;startWatch();directionState="";directionEnabled=true;enableCompass();announce('자동 안내를 시작합니다. 안전한 곳에 멈춰 휴대전화를 화면이 위로 향하게 몸의 정면에 들어주세요. 방향 센서 권한이 필요하면 방향 확인 버튼을 누르세요.');}
+function beginNav(){awaitingStart=false;if($('navToggle').disabled||approximate||geometry.length<2){announce('정확한 경로를 먼저 검색하세요.');return;}if(active)return;active=true;held=false;offCount=0;arrivalCount=0;lastFix=Date.now();lastSample=0;$('navToggle').textContent='자동 안내 중지';$('nextStep').disabled=true;startWatch();directionState="";initialDirectionPending=true;wrongSince=0;lastWarning=0;directionEnabled=true;enableCompass();announce('자동 안내를 시작합니다. 안전한 곳에 멈춰 휴대전화를 화면이 위로 향하게 몸의 정면에 들어주세요. 방향 센서 권한이 필요하면 방향 확인 버튼을 누르세요.');}
 function stopNav(){directionEnabled=false;awaitingStart=false;if(rerouting){routeVersion++;rerouting=false;}active=false;$('navToggle').textContent='자동 안내 시작';$('nextStep').disabled=approximate||!steps.length;announce('자동 안내를 중지했습니다.');}
 $('navToggle').onclick=()=>active?stopNav():beginNav();
 function hold(msg){if(!held){held=true;announce(msg);}$('progress').textContent=msg;}
 function project(q){let best=null;for(let i=1;i<geometry.length;i++){const a=geometry[i-1],b=geometry[i];const k=Math.cos(q[1]*rad);const ax=(a.p[0]-q[0])*k,ay=a.p[1]-q[1],bx=(b.p[0]-q[0])*k,by=b.p[1]-q[1];const dx=bx-ax,dy=by-ay;const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)));const s=a.s+t*(b.s-a.s);if(s<progress-35||s>progress+100)continue;const d=Math.hypot(ax+t*dx,ay+t*dy)*111195;if(!best||d<best.d)best={s,d};}return best;}
-function track(fix){if(!active||listening||document.hidden)return;const now=Date.now(),c=fix.coords;if(!Number.isFinite(c.accuracy)||c.accuracy>20||now-fix.timestamp>10000){offCount=0;arrivalCount=0;hold('GPS 정확도가 낮아 자동 안내를 일시 중단합니다.');return;}lastFix=now;if(now-lastSample<1500)return;lastSample=now;const q=[c.longitude,c.latitude],hit=project(q);if(!hit||hit.d>Math.max(35,c.accuracy*2)){arrivalCount=0;offCount++;hold('경로에서 벗어났을 수 있습니다. 위치를 확인합니다.');if(offCount>=3&&now-lastReroute>60000&&!rerouting&&selected){lastReroute=now;rerouting=true;active=false;const target=selected;walk(target).then(()=>{rerouting=false;if(selected===target&&!$('navToggle').disabled)beginNav();});}return;}offCount=0;if(held){held=false;announce('GPS 위치가 확인되어 자동 안내를 재개합니다.');}progress=Math.max(progress,hit.s);const remain=Math.max(0,total-progress);$('progress').textContent=`남은 경로 약 ${Math.round(remain)}m · GPS 오차 ${Math.round(c.accuracy)}m`;if(remain<=20&&distance(q,destinationPoint)<=20&&c.accuracy<=10){if(++arrivalCount>=3){active=false;$('navToggle').textContent='자동 안내 시작';announce('목적지 주변에 접근했습니다. 정확한 입구와 실제 도착 여부를 확인하세요.');}return;}arrivalCount=0;if(directionEnabled&&checkDirection(false))return;while(nextMark<marks.length&&marks[nextMark].s<progress-15)nextMark++;const m=marks[nextMark];if(!m)return;const d=m.s-progress;const band=d<=15?15:d<=40?40:d<=100?100:0;if(band&&!spoken.has(nextMark+':'+band)){spoken.add(nextMark+':'+band);announce(`경로 안내 지점까지 약 ${Math.max(0,Math.round(d))}미터. ${m.text}. 실제 주변 상황을 확인하세요.`);}}
+function track(fix){if(!active||listening||document.hidden)return;const now=Date.now(),c=fix.coords;if(!Number.isFinite(c.accuracy)||c.accuracy>20||now-fix.timestamp>10000){offCount=0;arrivalCount=0;hold('GPS 정확도가 낮아 자동 안내를 일시 중단합니다.');return;}lastFix=now;if(now-lastSample<1500)return;lastSample=now;const q=[c.longitude,c.latitude],hit=project(q);if(!hit||hit.d>Math.max(35,c.accuracy*2)){arrivalCount=0;offCount++;hold('경로에서 벗어났을 수 있습니다. 위치를 확인합니다.');if(offCount>=3&&now-lastReroute>60000&&!rerouting&&selected){lastReroute=now;rerouting=true;active=false;const target=selected;walk(target).then(()=>{rerouting=false;if(selected===target&&!$('navToggle').disabled)beginNav();});}return;}offCount=0;if(held){held=false;announce('GPS 위치가 확인되어 자동 안내를 재개합니다.');}progress=Math.max(progress,hit.s);const remain=Math.max(0,total-progress);$('progress').textContent=`남은 경로 약 ${Math.round(remain)}m · GPS 오차 ${Math.round(c.accuracy)}m`;if(remain<=20&&distance(q,destinationPoint)<=20&&c.accuracy<=10){if(++arrivalCount>=3){active=false;$('navToggle').textContent='자동 안내 시작';announce('목적지 주변에 접근했습니다. 정확한 입구와 실제 도착 여부를 확인하세요.');}return;}arrivalCount=0;while(nextMark<marks.length&&marks[nextMark].s<progress-15)nextMark++;const m=marks[nextMark];if(!m)return;const d=m.s-progress;const band=d<=15?15:d<=40?40:d<=100?100:0;if(band&&!spoken.has(nextMark+':'+band)){spoken.add(nextMark+':'+band);announce(`경로 안내 지점까지 약 ${Math.max(0,Math.round(d))}미터. ${m.text}. 실제 주변 상황을 확인하세요.`);}}
 setInterval(()=>{if(active&&!listening&&!document.hidden&&Date.now()-lastFix>15000)hold('GPS 위치 갱신이 지연되어 안내를 일시 중단합니다.');},5000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){held=true;offCount=0;arrivalCount=0;}else if(active){held=false;hold('화면이 다시 열렸습니다. 새로운 GPS 위치를 확인합니다.');}});
 
 
-let compass=null, compassTime=0, compassQuality=false, compassBound=false, directionEnabled=false, directionState='', directionSpoken=0, alignedCount=0, lastDirectionSample=0;
+let compass=null, compassTime=0, compassQuality=false, compassBound=false, directionEnabled=false, directionState='', initialDirectionPending=false, wrongSince=0, lastWarning=0;
 function norm(a){return ((a%360)+360)%360;}
 function delta(a,b){return norm(a-b+180)-180;}
 function bearing(a,b){const x=(b[0]-a[0])*rad,y1=a[1]*rad,y2=b[1]*rad;return norm(Math.atan2(Math.sin(x)*Math.cos(y2),Math.cos(y1)*Math.sin(y2)-Math.sin(y1)*Math.cos(y2)*Math.cos(x))/rad);}
@@ -68,16 +68,25 @@ async function enableCompass(){
 function pointAt(s){for(let i=1;i<geometry.length;i++){const a=geometry[i-1],b=geometry[i];if(s<=b.s){const t=Math.max(0,Math.min(1,(s-a.s)/(b.s-a.s||1)));return [a.p[0]+t*(b.p[0]-a.p[0]),a.p[1]+t*(b.p[1]-a.p[1])];}}return geometry.at(-1)?.p;}
 function checkDirection(force){
  if(!active||listening||document.hidden)return false;
- const now=Date.now();let state,msg;
- if(held||!lastSample||now-lastFix>10000){state='gps';msg='정확한 GPS 위치를 기다립니다.';}
- else if(!compassQuality||now-compassTime>2500){state='unknown';msg='방향을 확인할 수 없습니다. 안전한 곳에 멈춰 휴대전화를 세로 방향으로 화면이 위를 향하게 몸의 정면에 들어주세요.';}
- else if(total-progress<8){return false;}
- else {const a=pointAt(progress),b=pointAt(Math.min(total,progress+12));if(!a||!b||distance(a,b)<3)return false;const d=delta(bearing(a,b),compass);const hour=norm(Math.round(d/30)*30)/30||12;
- if(Math.abs(d)<=20){if(now-lastDirectionSample>=400){alignedCount++;lastDirectionSample=now;}if(alignedCount<3)return true;state='aligned';msg='휴대전화 방향이 경로 방향과 대략 일치합니다. 실제 보행로와 주변 안전을 확인하세요.';}
- else {alignedCount=0;state='turn'+hour;msg=`경로는 휴대전화 기준 약 ${hour}시 방향입니다. 안전한 곳에서 방향을 확인하세요.`;}}
- $('headingStatus').textContent=msg;
- if(force||(state!==directionState&&now-directionSpoken>3500)){directionState=state;directionSpoken=now;announce(msg);if(state==='aligned'&&navigator.vibrate)navigator.vibrate(350);}
- return state!=='aligned';
+ const now=Date.now();
+ if(held||!lastSample||now-lastFix>10000||!compassQuality||now-compassTime>2500){
+   wrongSince=0;
+   if(force)announce('현재 방향을 확인할 수 없습니다. GPS와 방향 센서 권한을 확인하세요.');
+   return false;
+ }
+ if(total-progress<8)return false;
+ const a=pointAt(progress),b=pointAt(Math.min(total,progress+12));
+ if(!a||!b||distance(a,b)<3)return false;
+ const d=delta(bearing(a,b),compass),hour=norm(Math.round(d/30)*30)/30||12;
+ const msg=Math.abs(d)<=20?'휴대전화 방향이 경로 방향과 대략 일치합니다.':`경로는 휴대전화 기준 약 ${hour}시 방향입니다.`;
+ if(Math.abs(d)>=90){if(!wrongSince)wrongSince=now;}else wrongSince=0;
+ if(force||initialDirectionPending){
+   if(!force&&window.speechSynthesis?.speaking)return false;
+   initialDirectionPending=false;lastWarning=now;announce(msg+' 실제 보행로와 주변 안전을 확인하세요.');
+ }else if(wrongSince&&now-wrongSince>=2000&&now-lastWarning>=20000&&!window.speechSynthesis?.speaking){
+   lastWarning=now;announce('경로 방향에서 크게 벗어났습니다. '+msg+' 안전한 곳에서 방향을 확인하세요.');
+ }
+ return false;
 }
 $('direction').onclick=async()=>{await enableCompass();if(!active){announce('경로를 검색하고 자동 안내를 시작한 뒤 방향을 확인하세요.');return;}directionEnabled=true;directionState='';checkDirection(true);};
 setInterval(()=>{if(active&&directionEnabled&&!held&&!listening&&!document.hidden)checkDirection(false);},700);
